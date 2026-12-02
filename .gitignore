@@ -1,0 +1,11 @@
+.env
+node_modules/
+dist/
+backups/
+uploads/
+*.log
+# Flutter
+app/.dart_tool/
+app/build/
+app/.flutter-plugins*
+app/.packages

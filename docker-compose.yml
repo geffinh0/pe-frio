@@ -1,0 +1,69 @@
+# Pé-Frio na VPS: Postgres + API + worker + Caddy (HTTPS automático).
+#   cp .env.example .env   # preencha
+#   docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pefrio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: pefrio
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pefrio -d pefrio"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # sem "ports": o banco só é acessível pela rede interna do compose
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://pefrio:${POSTGRES_PASSWORD}@db:5432/pefrio
+      UPLOAD_DIR: /data/uploads
+      PUBLIC_URL: https://${DOMAIN:?defina DOMAIN no .env}
+      PORT: "3000"
+    volumes:
+      - uploads:/data/uploads
+      - ./secrets:/secrets:ro
+
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://pefrio:${POSTGRES_PASSWORD}@db:5432/pefrio
+    volumes:
+      - ./secrets:/secrets:ro
+    healthcheck:
+      disable: true
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - uploads:/srv/uploads:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:
