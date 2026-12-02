@@ -16,7 +16,7 @@ A spec previa Supabase. Aqui o banco é um **Postgres em Docker na VPS** e o que
 
 | Supabase | Aqui |
 | --- | --- |
-| Auth (Google/Apple) | API valida o `id_token` do Google/Apple (JWKS) e emite um JWT próprio (`/v1/auth/*`) |
+| Auth | **E-mail e senha** (padrão, senha com scrypt) e, opcionalmente, Google/Apple (a API valida o `id_token` via JWKS). Tudo emite um JWT próprio (`/v1/auth/*`) |
 | RLS (`auth.uid()`) | Autorização na API (dono edita o seu, bloqueio some nos dois sentidos). **Integridade fica no banco**: triggers impedem registro de jogo futuro, calculam `is_late`, protegem contadores |
 | Edge Function + pg_cron | `backend/src/worker.ts` (calendário diário, jogos do dia a cada 15 min, estatísticas a cada 10 min, push a cada 20 s) |
 | Storage | Avatares em volume Docker, servidos pelo Caddy em `/uploads` |
@@ -74,7 +74,8 @@ curl https://$DOMAIN/health
 
 ### Configurações externas que só você pode fazer
 
-1. **Google Sign-In**: crie os OAuth Client IDs (Android, iOS, Web) no Google Cloud; ponha todos em `GOOGLE_CLIENT_IDS` e o do tipo *Web* em `--dart-define=GOOGLE_SERVER_CLIENT_ID=...` no build do app.
+0. **E-mail e senha já funciona sem configurar nada.** Falta só a recuperação de senha, que precisa de um serviço de e-mail (SMTP).
+1. **Google Sign-In** (opcional): crie os OAuth Client IDs (Android, iOS, Web) no Google Cloud; ponha todos em `GOOGLE_CLIENT_IDS` e o do tipo *Web* em `--dart-define=GOOGLE_SERVER_CLIENT_ID=...` no build do app.
 2. **Sign in with Apple** (obrigatório na App Store se houver login Google): habilite a capability no Xcode e ponha o bundle id em `APPLE_CLIENT_ID`.
 3. **Push (FCM)**: crie o projeto Firebase, baixe `google-services.json` / `GoogleService-Info.plist` para o app, aplique o plugin `google-services` no Gradle e salve a service account em `secrets/firebase.json`. Sem isso o app funciona, só não envia push.
 4. **football-data.org**: token gratuito em `FOOTBALL_DATA_TOKEN`.
@@ -116,7 +117,7 @@ Sem escalação cadastrada, a página do jogo simplesmente não mostra o boletim
 
 ## API (resumo, prefixo `/v1`, JWT em `Authorization: Bearer`)
 
-`POST /auth/google|apple` · `GET/PATCH/DELETE /me` · `POST /me/avatar` · `GET /teams` · `GET /matches` · `GET /matches/current` · `GET /matches/:id` (página do jogo) ·
+`POST /auth/register|login` (e-mail) · `POST /auth/google|apple` · `GET/PATCH/DELETE /me` · `POST /me/avatar` · `GET /teams` · `GET /matches` · `GET /matches/current` · `GET /matches/:id` (página do jogo) ·
 `PUT /matches/:id/ratings` · `POST /logs` · `POST /logs/import` · `PATCH/DELETE /logs/:id` · `PUT/DELETE /logs/:id/like` · `GET/POST /logs/:id/comments` ·
 `GET /feed?tab=following|hot` · `GET /users/:username[/logs|/followers|/following]` · `PUT/DELETE /users/:username/follow` · `GET /suggestions` ·
 `GET /rankings/pe-frio?scope=friends|team` · `GET /rankings/players` · `GET /search?q=` · `GET /notifications` · `PUT/DELETE /blocks/:username` · `POST /reports`.

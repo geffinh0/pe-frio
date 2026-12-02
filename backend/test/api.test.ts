@@ -56,6 +56,27 @@ test('profanity: mascara sem quebrar acentos', () => {
   assert.equal(maskProfanity('computador'), 'computador');
 });
 
+test('login por e-mail e senha', async () => {
+  assert.equal((await call('POST', '/auth/register', undefined, { email: 'a@b.com', password: 'curta' })).status, 400);
+  assert.equal((await call('POST', '/auth/register', undefined, { email: 'nao-e-email', password: 'senhaforte1' })).status, 400);
+
+  const reg = await call('POST', '/auth/register', undefined, { email: ' Zeca@Exemplo.com ', password: 'senhaforte1' });
+  assert.equal(reg.status, 200);
+  assert.equal(reg.body.isNew, true);
+  assert.equal((await call('GET', '/me', reg.body.token)).status, 200);
+  assert.equal((await call('POST', '/auth/register', undefined, { email: 'zeca@exemplo.com', password: 'outrasenha1' })).status, 409, 'e-mail repetido, sem diferenciar maiúsculas');
+
+  const ok = await call('POST', '/auth/login', undefined, { email: 'ZECA@exemplo.com', password: 'senhaforte1' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.user.id, reg.body.user.id);
+  assert.equal((await call('POST', '/auth/login', undefined, { email: 'zeca@exemplo.com', password: 'senhaerrada1' })).status, 401);
+  const unknown = await call('POST', '/auth/login', undefined, { email: 'ninguem@exemplo.com', password: 'senhaforte1' });
+  assert.equal(unknown.status, 401);
+  assert.equal(unknown.body.message, 'E-mail ou senha incorretos.');
+  const stored = await q1("select password_hash from auth_identities where provider='email'");
+  assert.ok(stored.password_hash.startsWith('scrypt$'), 'senha nunca fica em texto puro');
+});
+
 test('rotas protegidas exigem login', async () => {
   assert.equal((await call('GET', '/me')).status, 401);
   assert.equal((await call('GET', '/feed', 'token-invalido')).status, 401);

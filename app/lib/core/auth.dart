@@ -28,6 +28,10 @@ class AuthNotifier extends AsyncNotifier<Json?> {
     state = AsyncData(Map<String, dynamic>.from(await _api.get('/me') as Map));
   }
 
+  /// Entra (ou cria a conta, se [create]) com e-mail e senha.
+  Future<void> signInEmail(String email, String password, {required bool create}) async =>
+      _complete(await _api.post(create ? '/auth/register' : '/auth/login', {'email': email.trim(), 'password': password}));
+
   Future<void> signInGoogle() async {
     final google = GoogleSignIn(
       scopes: const ['email'],
