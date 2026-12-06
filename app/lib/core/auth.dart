@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:io' show Platform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -81,7 +82,7 @@ class AuthNotifier extends AsyncNotifier<Json?> {
     state = const AsyncData(null);
   }
 
-  static bool get appleAvailable => Platform.isIOS || Platform.isMacOS;
+  static bool get appleAvailable => !kIsWeb && (Platform.isIOS || Platform.isMacOS);
 }
 
 final authProvider = AsyncNotifierProvider<AuthNotifier, Json?>(AuthNotifier.new);

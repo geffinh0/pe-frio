@@ -56,7 +56,7 @@ class _PeFrioListState extends ConsumerState<_PeFrioList> {
                 onTap: () => context.push('/u/${rows[i]['username']}'),
                 leading: SizedBox(width: 72, child: Row(children: [SizedBox(width: 24, child: Text('${i + 1}º')), Avatar(UserLite.from(rows[i]), size: 36)])),
                 title: Text(UserLite.from(rows[i]).name),
-                subtitle: Text('${rows[i]['team']} · assistindo ${rows[i]['presenca'] == null ? '—' : signed(rows[i]['presenca'] as int)} · palpitando ${rows[i]['palpite'] == null ? '—' : signed(rows[i]['palpite'] as int)}'),
+                subtitle: Text('${rows[i]['team']} · 👀 ${rows[i]['presenca'] == null ? '—' : signed(rows[i]['presenca'] as int)} · 🎯 ${rows[i]['palpite'] == null ? '—' : signed(rows[i]['palpite'] as int)}'),
                 trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text(signed(rows[i]['indice'] as int), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900)),
                   Text(verdictFor(rows[i]['indice'] as int).emoji),

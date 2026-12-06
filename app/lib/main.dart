@@ -13,31 +13,26 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('pt_BR');
   await Push.init();
-  runApp(const ProviderScope(child: _Root()));
+  final api = ApiClient();
+  runApp(ProviderScope(overrides: [apiProvider.overrideWithValue(api)], child: const _App()));
 }
 
-class _Root extends ConsumerStatefulWidget {
-  const _Root();
+class _App extends ConsumerStatefulWidget {
+  const _App();
   @override
-  ConsumerState<_Root> createState() => _RootState();
+  ConsumerState<_App> createState() => _AppState();
 }
 
-class _RootState extends ConsumerState<_Root> {
-  late final ApiClient _api = ApiClient(onUnauthorized: () => ref.read(authProvider.notifier).signOut());
+class _AppState extends ConsumerState<_App> {
+  @override
+  void initState() {
+    super.initState();
+    // 401 (ou conta suspensa) em qualquer chamada derruba a sessão
+    ref.read(apiProvider).onUnauthorized = () => ref.read(authProvider.notifier).signOut();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ProviderScope(
-      overrides: [apiProvider.overrideWithValue(_api)],
-      child: const _App(),
-    );
-  }
-}
-
-class _App extends ConsumerWidget {
-  const _App();
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(authProvider, (prev, next) {
       final was = prev?.value != null, now = next.value != null;
       if (!was && now) Push.registerDevice(ref.read(apiProvider));

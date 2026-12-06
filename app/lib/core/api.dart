@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -14,7 +15,7 @@ class ApiException implements Exception {
 typedef Json = Map<String, dynamic>;
 
 class ApiClient {
-  ApiClient({this.onUnauthorized}) {
+  ApiClient() {
     _dio = Dio(BaseOptions(
       baseUrl: '${Config.apiBase}/v1',
       connectTimeout: const Duration(seconds: 10),
@@ -35,13 +36,15 @@ class ApiClient {
   }
 
   late final Dio _dio;
-  final void Function()? onUnauthorized;
+  void Function()? onUnauthorized;
   String? _token;
   static const _storage = FlutterSecureStorage();
 
-  Future<String?> loadToken() async => _token = await _storage.read(key: 'token');
+  // Na web (só usada para prévia/testes) o token fica em memória: o armazenamento seguro depende de WebCrypto.
+  Future<String?> loadToken() async => _token = kIsWeb ? _token : await _storage.read(key: 'token');
   Future<void> setToken(String? t) async {
     _token = t;
+    if (kIsWeb) return;
     if (t == null) {
       await _storage.delete(key: 'token');
     } else {

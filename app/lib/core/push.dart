@@ -1,4 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:io' show Platform;
 import 'api.dart';
@@ -9,6 +10,7 @@ class Push {
   static bool _ready = false;
 
   static Future<void> init() async {
+    if (kIsWeb) return; // push só em Android/iOS
     try {
       await Firebase.initializeApp();
       _ready = true;
