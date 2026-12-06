@@ -3,7 +3,8 @@ import { mkdir, writeFile, unlink } from 'node:fs/promises';
 import { readFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { z } from 'zod';
-import { requireAuth } from '../auth.js';
+import { invalidateAccountCache, requireAuth, signToken } from '../auth.js';
+import { checkSecret, hashSecret, newRecoveryCode, normalizeRecoveryCode } from '../passwords.js';
 import { config } from '../config.js';
 import { HttpError, notFound, username } from '../http.js';
 import { maskProfanity } from '../profanity.js';
@@ -97,10 +98,39 @@ export async function meRoutes(app: FastifyInstance) {
       return { ok: true };
     });
 
+    // ───────── Conta (só para quem entra com e-mail e senha)
+    const emailIdentity = async (userId: string) => {
+      const row = await q1<{ password_hash: string }>("select password_hash from auth_identities where user_id=$1 and provider='email'", [userId]);
+      if (!row) throw new HttpError(422, 'rule_violation', 'Sua conta usa login com Google ou Apple, que não tem senha aqui.');
+      return row;
+    };
+
+    // Troca a senha. Encerra as outras sessões e devolve um token novo para este aparelho continuar logado.
+    r.post('/me/password', async (req) => {
+      const b = z.object({ current_password: z.string().min(1), new_password: z.string().min(8, 'A senha precisa ter pelo menos 8 caracteres.').max(128) }).parse(req.body);
+      const row = await emailIdentity(req.userId);
+      if (!(await checkSecret(b.current_password, row.password_hash))) throw new HttpError(401, 'invalid_credentials', 'Senha atual incorreta.');
+      await q("update auth_identities set password_hash=$2 where user_id=$1 and provider='email'", [req.userId, await hashSecret(b.new_password)]);
+      await q('update profiles set tokens_valid_after = $2 where id=$1', [req.userId, new Date()]);
+      invalidateAccountCache(req.userId);
+      return { token: await signToken(req.userId) };
+    });
+
+    // Gera um NOVO código de recuperação (o anterior deixa de valer). Também serve para contas antigas, sem código.
+    r.post('/me/recovery-code', async (req) => {
+      const b = z.object({ password: z.string().min(1) }).parse(req.body);
+      const row = await emailIdentity(req.userId);
+      if (!(await checkSecret(b.password, row.password_hash))) throw new HttpError(401, 'invalid_credentials', 'Senha incorreta.');
+      const code = newRecoveryCode();
+      await q("update auth_identities set recovery_hash=$2 where user_id=$1 and provider='email'", [req.userId, await hashSecret(normalizeRecoveryCode(code))]);
+      return { recovery_code: code };
+    });
+
     // LGPD / exigência das lojas: exclui a conta e tudo que depende dela (cascade)
     r.delete('/me', async (req, reply) => {
       const old = await q1<{ avatar_url: string | null }>('select avatar_url from profiles where id=$1', [req.userId]);
       await q('delete from profiles where id=$1', [req.userId]);
+      invalidateAccountCache(req.userId);
       const oldName = old?.avatar_url?.split('/uploads/')[1];
       if (oldName && /^[a-f0-9-]+-\d+\.(jpg|png|webp)$/.test(oldName)) await unlink(join(config.uploadDir, 'avatars', oldName)).catch(() => {});
       return reply.code(204).send();

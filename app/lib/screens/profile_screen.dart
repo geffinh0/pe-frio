@@ -117,28 +117,53 @@ class _PeFrioCard extends StatelessWidget {
   final String username;
   final bool isMe;
 
+  static Color _color(BuildContext context, int? idx) =>
+      idx == null ? Theme.of(context).colorScheme.outline : (idx <= -5 ? Colors.lightBlue : (idx >= 5 ? Colors.deepOrange : Colors.grey));
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     if (pe == null) {
       return const Card(margin: EdgeInsets.all(12), child: Padding(padding: EdgeInsets.all(16), child: Text('Sem clube do coração: o Índice Pé-Frio precisa de um time.')));
     }
-    final idx = pe!['indice'] as int?;
+    final total = Map<String, dynamic>.from(pe!['total'] as Map);
+    final presenca = Map<String, dynamic>.from(pe!['presenca'] as Map);
+    final palpite = pe!['palpite'] == null ? null : Map<String, dynamic>.from(pe!['palpite'] as Map);
+    final bolao = pe!['bolao'] == null ? null : Map<String, dynamic>.from(pe!['bolao'] as Map);
+    final idx = total['indice'] as int?;
     final v = idx == null ? null : verdictFor(idx);
-    final viu = (pe!['aprov_viu'] as num?)?.toInt();
-    final nao = (pe!['aprov_nao_viu'] as num?)?.toInt();
-    final color = idx == null ? Theme.of(context).colorScheme.outline : (idx <= -5 ? Colors.lightBlue : (idx >= 5 ? Colors.deepOrange : Colors.grey));
+    final idxPresenca = presenca['indice'] as int?;
+    final idxPalpite = palpite?['indice'] as int?;
+    final viu = (presenca['aprov_viu'] as num?)?.toInt();
+    final nao = (presenca['aprov_nao_viu'] as num?)?.toInt();
+    final vitPalp = (palpite?['vitorias_palpitadas'] as num?)?.toInt() ?? 0;
+
+    Widget part(String label, int? value, String detail) => Expanded(
+          child: Column(children: [
+            Text(label, style: t.labelMedium),
+            Text(value == null ? '—' : signed(value), style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800, color: _color(context, value))),
+            Text(detail, style: t.labelSmall, textAlign: TextAlign.center),
+          ]),
+        );
+
     return Card(
       margin: const EdgeInsets.all(12),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(children: [
           Text('ÍNDICE PÉ-FRIO · ${pe!['team']} · ${pe!['season']}', style: t.labelMedium),
-          Text(idx == null ? '—' : signed(idx), style: t.displayMedium?.copyWith(fontWeight: FontWeight.w900, color: color)),
-          Text(v == null ? (pe!['hint'] as String? ?? '') : '${v.emoji} ${v.label}', style: t.titleMedium),
+          Text(idx == null ? '—' : signed(idx), style: t.displayMedium?.copyWith(fontWeight: FontWeight.w900, color: _color(context, idx))),
+          Text(v == null ? (total['hint'] as String? ?? '') : '${v.emoji} ${v.label}', style: t.titleMedium, textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            part('👀 Assistindo', idxPresenca, viu == null || nao == null ? (presenca['hint'] as String? ?? 'poucos jogos') : 'vendo $viu% · sem ver $nao%'),
+            part('🎯 Palpitando', idxPalpite, palpite == null || idxPalpite == null ? (palpite?['hint'] as String? ?? 'palpite nos jogos do seu time') : 'palpitou vitória $vitPalp×'),
+          ]),
+          if (bolao != null && (bolao['palpites'] as int? ?? 0) > 0) ...[
+            const SizedBox(height: 12),
+            Text('Bolão: ${bolao['pontos']} pts · ${bolao['exatos']} na mosca · ${bolao['acertos']} resultados certos em ${bolao['palpites']} palpites', style: t.bodySmall, textAlign: TextAlign.center),
+          ],
           const SizedBox(height: 8),
-          Text('Vendo: ${viu ?? '—'}% (${pe!['jogos_viu']} jogos)  ·  Sem ver: ${nao ?? '—'}% (${pe!['jogos_nao_viu']} jogos)', style: t.bodySmall, textAlign: TextAlign.center),
-          const SizedBox(height: 4),
           Text('É brincadeira: com poucos jogos a diferença é quase sempre sorte.', style: t.labelSmall, textAlign: TextAlign.center),
           if (isMe && idx != null)
             TextButton.icon(
@@ -151,7 +176,7 @@ class _PeFrioCard extends StatelessWidget {
                 builder: (_) => Padding(
                   padding: const EdgeInsets.all(16),
                   child: ShareCardPreview(
-                    card: ShareCard.index(team: pe!['team'] as String, indice: idx, aprovViu: viu, aprovNaoViu: nao, username: username),
+                    card: ShareCard.index(team: pe!['team'] as String, indice: idx, aprovViu: viu, aprovNaoViu: nao, indicePresenca: idxPresenca, indicePalpite: idxPalpite, username: username),
                     caption: idx < 0 ? 'Meu Índice Pé-Frio: ${signed(idx)}. Qual é o seu?' : 'Meu Índice Pé-Frio: ${signed(idx)}. Prove que você não é pé-frio!',
                   ),
                 ),

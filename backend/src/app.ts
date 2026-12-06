@@ -9,6 +9,7 @@ import { authRoutes } from './routes/auth.js';
 import { meRoutes, uploadsRoutes } from './routes/me.js';
 import { footballRoutes } from './routes/football.js';
 import { logsRoutes } from './routes/logs.js';
+import { predictionsRoutes } from './routes/predictions.js';
 import { socialRoutes } from './routes/social.js';
 import { adminRoutes } from './routes/admin.js';
 
@@ -34,6 +35,7 @@ export async function buildApp(opts: { verifiers?: Verifiers; logger?: boolean }
     await v1.register(meRoutes);
     await v1.register(footballRoutes);
     await v1.register(logsRoutes);
+    await v1.register(predictionsRoutes);
     await v1.register(socialRoutes);
     await v1.register(adminRoutes);
   }, { prefix: '/v1' });

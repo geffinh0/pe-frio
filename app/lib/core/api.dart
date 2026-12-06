@@ -26,7 +26,9 @@ class ApiClient {
         h.next(o);
       },
       onError: (e, h) {
-        if (e.response?.statusCode == 401 && _token != null) onUnauthorized?.call();
+        final d = e.response?.data;
+        final banned = e.response?.statusCode == 403 && d is Map && d['error'] == 'banned';
+        if ((e.response?.statusCode == 401 || banned) && _token != null) onUnauthorized?.call();
         h.next(e);
       },
     ));

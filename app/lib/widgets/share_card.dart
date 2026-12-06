@@ -14,7 +14,7 @@ class ShareCard extends StatelessWidget {
   final Widget child;
 
   /// Card do Índice Pé-Frio: "Quando você assiste, o Corinthians vence 31% das vezes..."
-  factory ShareCard.index({Key? key, required String team, required int? indice, required int? aprovViu, required int? aprovNaoViu, required String username}) {
+  factory ShareCard.index({Key? key, required String team, required int? indice, required int? aprovViu, required int? aprovNaoViu, int? indicePresenca, int? indicePalpite, required String username}) {
     final v = indice == null ? null : verdictFor(indice);
     return ShareCard(
       key: key,
@@ -26,6 +26,10 @@ class ShareCard extends StatelessWidget {
         const SizedBox(height: 24),
         if (aprovViu != null && aprovNaoViu != null)
           Text('Quando eu assisto, o $team vence $aprovViu%.\nQuando não assisto, $aprovNaoViu%.', textAlign: TextAlign.center, style: _s(17)),
+        if (indicePresenca != null || indicePalpite != null) ...[
+          const SizedBox(height: 16),
+          Text('👀 assistindo ${indicePresenca == null ? '—' : signed(indicePresenca)}   🎯 palpitando ${indicePalpite == null ? '—' : signed(indicePalpite)}', style: _s(16, w: FontWeight.w700)),
+        ],
         const SizedBox(height: 24),
         Text('@$username', style: _s(16, w: FontWeight.w700)),
       ]),

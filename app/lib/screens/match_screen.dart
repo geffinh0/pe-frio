@@ -5,6 +5,7 @@ import '../core/models.dart';
 import '../widgets/common.dart';
 import '../widgets/log_card.dart';
 import '../widgets/paged_logs.dart';
+import '../widgets/prediction_sheet.dart';
 import 'register.dart';
 
 class MatchScreen extends ConsumerWidget {
@@ -41,6 +42,7 @@ class MatchScreen extends ConsumerWidget {
                 label: Text(j['my_log'] == null ? 'Eu vi' : 'Editar meu registro'),
               ),
             ),
+          _predictionSection(context, ref, m, j),
           Padding(
             padding: const EdgeInsets.all(16),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -99,4 +101,61 @@ class MatchScreen extends ConsumerWidget {
           ]),
         ),
       );
+
+  Widget _predictionSection(BuildContext context, WidgetRef ref, MatchInfo m, Map<String, dynamic> j) {
+    final t = Theme.of(context).textTheme;
+    final mine = Prediction.maybe(j['my_prediction']);
+    final canPredict = j['can_predict'] == true;
+    final crowd = j['crowd'] == null ? null : Map<String, dynamic>.from(j['crowd'] as Map);
+    final friends = (j['friends_predictions'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('🎯 Palpite', style: t.titleMedium),
+            const SizedBox(height: 8),
+            if (canPredict)
+              Row(children: [
+                Expanded(child: Text(mine == null ? 'Palpites abrem até o apito inicial.' : 'Você palpitou: ${mine.describe(m)}')),
+                FilledButton(onPressed: () => showPredictionSheet(context, match: m, current: mine), child: Text(mine == null ? 'Palpitar' : 'Editar')),
+              ])
+            else if (mine != null)
+              Text('Você palpitou: ${mine.describe(m)}${mine.points == null ? ' · aguardando o fim do jogo' : ' · ${mine.points == 0 ? 'errou' : mine.points == 5 ? 'na mosca! +5' : 'acertou o resultado +${mine.points}'}'}')
+            else
+              Text('Você não palpitou neste jogo.', style: t.bodySmall),
+            if (crowd != null && (crowd['total'] as int) > 0) ...[
+              const SizedBox(height: 12),
+              Text('O que a torcida palpitou (${crowd['total']})', style: t.labelMedium),
+              const SizedBox(height: 4),
+              for (final e in [(m.home.shortName, 'home'), ('Empate', 'draw'), (m.away.shortName, 'away')])
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(children: [
+                    SizedBox(width: 56, child: Text(e.$1, style: t.bodySmall)),
+                    Expanded(child: LinearProgressIndicator(value: (crowd[e.$2] as int) / (crowd['total'] as int), minHeight: 8)),
+                    SizedBox(width: 44, child: Text('${((crowd[e.$2] as int) * 100 / (crowd['total'] as int)).round()}%', textAlign: TextAlign.end, style: t.bodySmall)),
+                  ]),
+                ),
+            ],
+            if (friends.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text('Palpites de quem você segue', style: t.labelMedium),
+              for (final f in friends)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  onTap: () => context.push('/u/${f['username']}'),
+                  leading: Avatar(UserLite.from(f), size: 32),
+                  title: Text('@${f['username']}'),
+                  subtitle: Text(Prediction.from(f).describe(m)),
+                  trailing: f['points'] == null ? null : Text('+${f['points']}', style: t.titleSmall),
+                ),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
 }

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../widgets/common.dart';
+import '../widgets/prediction_sheet.dart';
 
 class GamesScreen extends ConsumerStatefulWidget {
   const GamesScreen({super.key});
@@ -56,7 +57,7 @@ class _GamesScreenState extends ConsumerState<GamesScreen> {
               ..sort((a, b) => DateTime.parse((a['match'] as Map)['kickoff_at'] as String).compareTo(DateTime.parse((b['match'] as Map)['kickoff_at'] as String)));
             if (rows.isEmpty) return const EmptyState('Sem jogos nesta rodada.');
             return ListView(children: [
-              for (final r in rows) _tile(context, MatchInfo.from(Map<String, dynamic>.from(r['match'] as Map)), r['my_log_id'] != null, (r['friends_watched'] as num?)?.toInt() ?? 0),
+              for (final r in rows) _tile(context, MatchInfo.from(Map<String, dynamic>.from(r['match'] as Map)), r['my_log_id'] != null, (r['friends_watched'] as num?)?.toInt() ?? 0, Prediction.maybe(r['my_prediction'])),
             ]);
           }),
         ),
@@ -64,15 +65,24 @@ class _GamesScreenState extends ConsumerState<GamesScreen> {
     );
   }
 
-  Widget _tile(BuildContext context, MatchInfo m, bool seen, int friends) => Card(
+  Widget _tile(BuildContext context, MatchInfo m, bool seen, int friends, Prediction? pred) => Card(
         margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: ListTile(
           onTap: () => context.push('/match/${m.id}'),
           leading: TeamBadge(m.home, size: 34),
-          trailing: TeamBadge(m.away, size: 34),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (m.canPredict) IconButton(
+              tooltip: pred == null ? 'Palpitar' : 'Editar palpite',
+              icon: Icon(pred == null ? Icons.sports_score : Icons.edit_note),
+              onPressed: () async {
+                if (await showPredictionSheet(context, match: m, current: pred)) ref.invalidate(getProvider('/matches?competition_id=$_comp&matchday=$_day&limit=50'));
+              },
+            ),
+            TeamBadge(m.away, size: 34),
+          ]),
           title: Text('${m.home.shortName}  ${m.started ? m.score : 'x'}  ${m.away.shortName}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800)),
           subtitle: Text(
-            '${m.status == 'live' ? '🔴 ao vivo' : shortDate(m.kickoff)}${seen ? ' · ✅ você viu' : ''}${friends > 0 ? ' · $friends amigo${friends > 1 ? 's' : ''} viram' : ''}',
+            '${m.status == 'live' ? '🔴 ao vivo' : shortDate(m.kickoff)}${seen ? ' · ✅ você viu' : ''}${pred == null ? '' : ' · 🎯 ${pred.describe(m)}${pred.points == null ? '' : ' (+${pred.points})'}'}${friends > 0 ? ' · $friends amigo${friends > 1 ? 's' : ''} viram' : ''}',
             textAlign: TextAlign.center,
           ),
         ),

@@ -14,17 +14,48 @@ async function findUser(name: string, viewer: string) {
   return u;
 }
 
+const round0 = (v: unknown) => (v == null ? null : Math.round(Number(v)));
+
+/** Índice Pé-Frio do perfil: presença (assistir), palpite, total (média dos dois) e o bolão da temporada. */
 async function peFrioOf(userId: string, season?: number) {
-  const row = await q1(
-    `select pf.season, pf.team_id, t.short_name as team, pf.jogos_viu, pf.jogos_nao_viu,
-            round(pf.aprov_viu) as aprov_viu, round(pf.aprov_nao_viu) as aprov_nao_viu,
-            pf.indice, pf.amostra_ok, pe_frio_verdict(case when pf.amostra_ok then pf.indice end) as verdict
-     from pe_frio pf join teams t on t.id = pf.team_id
-     where pf.user_id = $1 and ($2::int is null or pf.season = $2)
-     order by pf.season desc limit 1`, [userId, season ?? null]);
-  if (!row) return null;
-  return { ...row, indice: row.amostra_ok ? row.indice : null,
-           hint: row.amostra_ok ? null : 'Amostra pequena, continue registrando' };
+  const r = await q1(
+    `select tt.season, tt.team_id, t.short_name as team,
+            tt.indice_total, tt.componentes, pe_frio_verdict(tt.indice_total) as verdict_total,
+            pf.jogos_viu, pf.jogos_nao_viu, pf.aprov_viu, pf.aprov_nao_viu, pf.indice as indice_presenca,
+            coalesce(pf.amostra_ok, false) as amostra_presenca,
+            pa.jogos_vitoria, pa.jogos_outros, pa.aprov_vitoria, pa.aprov_outros, pa.indice_palpite,
+            pa.vitorias_palpitadas, pa.jogos_palpitados, coalesce(pa.amostra_ok_palpite, false) as amostra_palpite,
+            ps.palpites, ps.exatos, ps.acertos, ps.pontos
+     from pe_frio_total tt join teams t on t.id = tt.team_id
+     left join pe_frio pf on pf.user_id = tt.user_id and pf.team_id = tt.team_id and pf.season = tt.season
+     left join palpite_frio pa on pa.user_id = tt.user_id and pa.team_id = tt.team_id and pa.season = tt.season
+     left join prediction_stats ps on ps.user_id = tt.user_id and ps.season = tt.season
+     where tt.user_id = $1 and ($2::int is null or tt.season = $2)
+     order by tt.season desc limit 1`, [userId, season ?? null]);
+  if (!r) return null;
+  const verdict = async (i: number | null) => (i == null ? null : (await q1<{ v: string }>('select pe_frio_verdict($1::int) as v', [i]))!.v);
+  return {
+    season: r.season, team_id: r.team_id, team: r.team,
+    total: { indice: r.indice_total, verdict: r.verdict_total, componentes: r.componentes,
+             hint: r.componentes ? null : 'Amostra pequena, continue registrando e palpitando' },
+    presenca: {
+      indice: r.amostra_presenca ? r.indice_presenca : null, verdict: await verdict(r.amostra_presenca ? r.indice_presenca : null),
+      aprov_viu: round0(r.aprov_viu), aprov_nao_viu: round0(r.aprov_nao_viu),
+      jogos_viu: r.jogos_viu ?? 0, jogos_nao_viu: r.jogos_nao_viu ?? 0, amostra_ok: r.amostra_presenca,
+      hint: r.amostra_presenca ? null : 'Registre pelo menos 5 jogos vistos e 5 não vistos',
+    },
+    palpite: r.jogos_vitoria == null ? null : {
+      indice: r.amostra_palpite ? r.indice_palpite : null, verdict: await verdict(r.amostra_palpite ? r.indice_palpite : null),
+      aprov_vitoria: round0(r.aprov_vitoria), aprov_outros: round0(r.aprov_outros),
+      jogos_vitoria: r.jogos_vitoria, jogos_outros: r.jogos_outros, vitorias_palpitadas: r.vitorias_palpitadas,
+      amostra_ok: r.amostra_palpite,
+      hint: r.amostra_palpite ? null : 'Palpite vitória do seu time em pelo menos 5 jogos (e tenha 5 outros jogos) para medir',
+    },
+    bolao: {
+      palpites: r.palpites ?? 0, exatos: r.exatos ?? 0, acertos: r.acertos ?? 0, pontos: r.pontos ?? 0,
+      aproveitamento: r.palpites ? Math.round((100 * r.acertos) / r.palpites) : null,
+    },
+  };
 }
 
 export async function socialRoutes(app: FastifyInstance) {
@@ -129,19 +160,45 @@ export async function socialRoutes(app: FastifyInstance) {
   });
 
   // ───────── Rankings
+  // metric: total (média de presença e palpite), presenca ou palpite. Registros tardios ficam fora da presença.
   app.get('/rankings/pe-frio', async (req) => {
-    const f = z.object({ scope: z.enum(['friends', 'team']).default('friends'), team_id: intId.optional() }).parse(req.query);
+    const f = z.object({
+      scope: z.enum(['friends', 'team']).default('friends'), team_id: intId.optional(),
+      metric: z.enum(['total', 'presenca', 'palpite']).default('total'),
+    }).parse(req.query);
     const team = f.team_id ?? (await q1('select favorite_team_id from profiles where id=$1', [req.userId]))?.favorite_team_id ?? null;
-    // ranking usa o índice sem registros tardios (indice_ranking)
+    return q(
+      `with r as (
+         select tt.user_id, tt.team_id, tt.indice_presenca_ranking, tt.indice_palpite,
+                case $4::text when 'presenca' then tt.indice_presenca_ranking
+                              when 'palpite' then tt.indice_palpite
+                              else tt.indice_total_ranking end as indice
+         from pe_frio_total tt where tt.season = (select max(season) from pe_frio_total)
+       )
+       select p.id, p.username, p.display_name, p.avatar_url, t.short_name as team,
+              r.indice, r.indice_presenca_ranking as presenca, r.indice_palpite as palpite,
+              pe_frio_verdict(r.indice) as verdict
+       from r join profiles p on p.id = r.user_id join teams t on t.id = r.team_id
+       where r.indice is not null and ${visible('p.id')}
+         and ( ($2::text = 'friends' and (p.id = $1 or p.id in (select followed_id from follows where follower_id = $1)))
+            or ($2::text = 'team' and r.team_id = $3) )
+       order by r.indice asc, p.username limit 50`, [req.userId, f.scope, team, f.metric]);
+  });
+
+  // Bolão: pontos de palpites na temporada (5 placar exato, 3 resultado)
+  app.get('/rankings/bolao', async (req) => {
+    const f = z.object({ scope: z.enum(['friends', 'team', 'global']).default('friends') }).parse(req.query);
+    const me = await q1('select favorite_team_id from profiles where id=$1', [req.userId]);
     return q(
       `select p.id, p.username, p.display_name, p.avatar_url, t.short_name as team,
-              pf.indice_ranking as indice, pf.r_jogos_viu as jogos_viu, pf.jogos_nao_viu,
-              pe_frio_verdict(pf.indice_ranking) as verdict
-       from pe_frio pf join profiles p on p.id = pf.user_id join teams t on t.id = pf.team_id
-       where pf.season = (select max(season) from pe_frio) and pf.amostra_ok_ranking and ${visible('p.id')}
-         and ( ($2::text = 'friends' and (p.id = $1 or p.id in (select followed_id from follows where follower_id = $1)))
-            or ($2::text = 'team' and pf.team_id = $3) )
-       order by pf.indice_ranking asc, pf.r_jogos_viu desc limit 50`, [req.userId, f.scope, team]);
+              ps.pontos, ps.exatos, ps.acertos, ps.palpites
+       from prediction_stats ps join profiles p on p.id = ps.user_id left join teams t on t.id = p.favorite_team_id
+       where ps.season = (select max(season) from prediction_stats) and ps.palpites > 0 and ${visible('p.id')}
+         and ( $2::text = 'global'
+            or ($2::text = 'friends' and (p.id = $1 or p.id in (select followed_id from follows where follower_id = $1)))
+            or ($2::text = 'team' and p.favorite_team_id = $3) )
+       order by ps.pontos desc, ps.exatos desc, ps.palpites asc, p.username limit 50`,
+      [req.userId, f.scope, me?.favorite_team_id ?? null]);
   });
 
   app.get('/rankings/players', async (req) => {
@@ -169,7 +226,7 @@ export async function socialRoutes(app: FastifyInstance) {
       q(`select id, name, short_name, crest_url, slug from teams
          where lower(name) like $1 or lower(short_name) like $1 order by name limit 10`, [like]),
       q(`select ${MATCH_JSON} as match from ${MATCH_FROM}
-         where (lower(ht.name) like $1 or lower(awt.name) like $1) and m.status in ('live','finished')
+         where (lower(ht.name) like $1 or lower(awt.name) like $1) and effective_status(m.status, m.kickoff_at) in ('live','finished')
          order by m.kickoff_at desc limit 15`, [like]),
     ]);
     return { users, teams, matches };
@@ -181,6 +238,7 @@ export async function socialRoutes(app: FastifyInstance) {
     const cur = parseCursor(f.cursor);
     const rows = await q(
       `select n.id, n.type, n.read_at, n.created_at, n.watch_log_id, n.match_id,
+              (select pr.points from predictions pr where pr.user_id = n.user_id and pr.match_id = n.match_id and n.type = 'prediction') as points,
               case when a.id is null then null else
                 json_build_object('id',a.id,'username',a.username,'display_name',a.display_name,'avatar_url',a.avatar_url) end as actor,
               (select json_build_object('home',ht.short_name,'away',awt.short_name,'home_score',m.home_score,'away_score',m.away_score)

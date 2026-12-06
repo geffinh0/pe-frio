@@ -14,9 +14,13 @@ export const notBlocked = (author: string) => `not exists (
 
 const teamJson = (a: string) => `json_build_object('id',${a}.id,'name',${a}.name,'short_name',${a}.short_name,'crest_url',${a}.crest_url)`;
 
-export const MATCH_JSON = `json_build_object('id',m.id,'kickoff_at',m.kickoff_at,'status',m.status,'matchday',m.matchday,
+export const MATCH_JSON = `json_build_object('id',m.id,'kickoff_at',m.kickoff_at,'status',effective_status(m.status, m.kickoff_at),'matchday',m.matchday,
   'home_score',m.home_score,'away_score',m.away_score,'competition',c.name,'season',c.season,
   'home',${teamJson('ht')},'away',${teamJson('awt')})`;
+
+// Palpite de quem está vendo ($1) neste jogo (m.id)
+export const MY_PREDICTION = `(select json_build_object('pick',pr.pick,'home_goals',pr.home_goals,'away_goals',pr.away_goals,'points',pr.points)
+  from predictions pr where pr.match_id = m.id and pr.user_id = $1)`;
 
 export const MATCH_FROM = `matches m join competitions c on c.id = m.competition_id
   join teams ht on ht.id = m.home_team_id join teams awt on awt.id = m.away_team_id`;

@@ -74,7 +74,7 @@ curl https://$DOMAIN/health
 
 ### Configurações externas que só você pode fazer
 
-0. **E-mail e senha já funciona sem configurar nada.** Falta só a recuperação de senha, que precisa de um serviço de e-mail (SMTP).
+0. **E-mail e senha já funciona sem configurar nada, e não precisa de SMTP** (veja "Contas sem SMTP" abaixo).
 1. **Google Sign-In** (opcional): crie os OAuth Client IDs (Android, iOS, Web) no Google Cloud; ponha todos em `GOOGLE_CLIENT_IDS` e o do tipo *Web* em `--dart-define=GOOGLE_SERVER_CLIENT_ID=...` no build do app.
 2. **Sign in with Apple** (obrigatório na App Store se houver login Google): habilite a capability no Xcode e ponha o bundle id em `APPLE_CLIENT_ID`.
 3. **Push (FCM)**: crie o projeto Firebase, baixe `google-services.json` / `GoogleService-Info.plist` para o app, aplique o plugin `google-services` no Gradle e salve a service account em `secrets/firebase.json`. Sem isso o app funciona, só não envia push.
@@ -88,6 +88,45 @@ flutter build appbundle --dart-define=API_BASE=https://api.seudominio.com.br \
   --dart-define=GOOGLE_SERVER_CLIENT_ID=xxxx.apps.googleusercontent.com \
   --dart-define=SHARE_LINK=https://pefrio.app
 ```
+
+## Palpites e o Índice Pé-Frio
+
+Assistir não basta: você também **palpita** (resultado e, se quiser, o placar) nos jogos, e o app mede o quanto você é pé-frio de dois jeitos:
+
+- **👀 Assistindo** (o índice da spec): aproveitamento do seu time nos jogos que você viu − nos que não viu.
+- **🎯 Palpitando**: aproveitamento do seu time nos jogos em que você **palpitou vitória dele** − nos demais jogos (desde o seu primeiro palpite). Se você crava "vai ganhar" e ele perde, o índice cai.
+- **Total** = média dos dois componentes (os que já têm amostra; mínimo de 5 jogos de cada lado em cada um). Exemplo testado: palpite −50 e presença +39 ⇒ total −6.
+- **Bolão**: placar exato 5 pontos, só o resultado 3, errou 0. Ranking de amigos, do clube e geral.
+- Palpite fecha no apito inicial (trava no banco, não só no app). Palpites dos outros e a torcida só aparecem depois do início, para ninguém copiar.
+
+## Contas sem SMTP
+
+Sem servidor de e-mail, tudo é gerenciado de graça pela própria API:
+
+- **Código de recuperação**: ao criar a conta o app mostra um código (`XXXX-XXXX-XXXX-XXXX`, 80 bits, guardado só como hash) que o usuário precisa anotar. "Esqueci a senha" = e-mail + código + nova senha (`POST /auth/recover`); o código usado é trocado por um novo. Em Configurações → Segurança dá para trocar a senha e gerar outro código (todas as outras sessões caem).
+- **Anti força bruta**: trava por e-mail (login 10 e recuperação 5 tentativas a cada 15 min) e limite por IP (`AUTH_RATE_LIMIT_PER_MIN`, padrão 20).
+- **Você como administrador** (header `x-admin-token`):
+
+```bash
+curl -H "x-admin-token: $ADMIN_TOKEN" "https://$DOMAIN/v1/admin/users?q=ana"      # buscar usuários
+curl -H "x-admin-token: $ADMIN_TOKEN" "https://$DOMAIN/v1/admin/stats"            # contagens gerais
+curl -X POST -H "x-admin-token: $ADMIN_TOKEN" https://$DOMAIN/v1/admin/users/<id>/recovery-code  # usuário perdeu o código: gera outro
+curl -X POST -H "x-admin-token: $ADMIN_TOKEN" -H 'content-type: application/json' \
+  -d '{"banned":true,"reason":"spam"}' https://$DOMAIN/v1/admin/users/<id>/ban     # suspender/reativar
+curl -X DELETE -H "x-admin-token: $ADMIN_TOKEN" https://$DOMAIN/v1/admin/users/<id>  # apagar conta
+```
+
+- Limite honesto: o e-mail **não é verificado** (sem SMTP não há como). Quem perde senha *e* código depende de você gerar um código novo.
+
+## Economia da API de futebol (plano grátis, sem placar ao vivo)
+
+O football-data.org grátis dá 10 chamadas/min, mas o app gasta muito menos:
+
+- **Sem polling de placar ao vivo.** O status "ao vivo" é derivado do relógio (`effective_status`: 3 h após o horário do jogo). Registrar "Eu vi" já funciona durante o jogo.
+- O worker consulta só o **calendário 1×/dia por campeonato** e busca **resultados apenas quando um jogo começou há ≥ 100 min e ainda está pendente** (a cada 10 min; 20 min se passar de 4 h). Pausa de 15 min em erro 429 e de 5 min nos demais.
+- **Orçamento diário** `API_DAILY_BUDGET` (padrão 60), contado na tabela `api_calls`. Na prática: ~1 chamada/dia + 2 a 3 por janela de jogos. Veja o consumo em `GET /v1/admin/api-usage`.
+- O tique de 60 s só lê o banco local, não a API.
+- Alternativa gratuita testada: o `openfootball` (GitHub) serve o calendário, mas os resultados atrasam (261 de 380 jogos), então fica só como ideia de fallback.
 
 ## Escalações e moderação (sem painel)
 
@@ -117,7 +156,7 @@ Sem escalação cadastrada, a página do jogo simplesmente não mostra o boletim
 
 ## API (resumo, prefixo `/v1`, JWT em `Authorization: Bearer`)
 
-`POST /auth/register|login` (e-mail) · `POST /auth/google|apple` · `GET/PATCH/DELETE /me` · `POST /me/avatar` · `GET /teams` · `GET /matches` · `GET /matches/current` · `GET /matches/:id` (página do jogo) ·
+`POST /auth/register|login|recover` (e-mail) · `POST /auth/google|apple` · `POST /me/password` · `POST /me/recovery-code` · `GET/PATCH/DELETE /me` · `POST /me/avatar` · `GET /teams` · `GET /matches` · `GET /matches/current` · `GET /matches/next` · `GET /matches/:id` (página do jogo) · `PUT/DELETE /matches/:id/prediction` ·
 `PUT /matches/:id/ratings` · `POST /logs` · `POST /logs/import` · `PATCH/DELETE /logs/:id` · `PUT/DELETE /logs/:id/like` · `GET/POST /logs/:id/comments` ·
 `GET /feed?tab=following|hot` · `GET /users/:username[/logs|/followers|/following]` · `PUT/DELETE /users/:username/follow` · `GET /suggestions` ·
-`GET /rankings/pe-frio?scope=friends|team` · `GET /rankings/players` · `GET /search?q=` · `GET /notifications` · `PUT/DELETE /blocks/:username` · `POST /reports`.
+`GET /rankings/pe-frio?scope=friends|team&metric=total|presenca|palpite` · `GET /rankings/bolao?scope=friends|team|global` · `GET /rankings/players` · `GET /search?q=` · `GET /notifications` · `PUT/DELETE /blocks/:username` · `POST /reports`.

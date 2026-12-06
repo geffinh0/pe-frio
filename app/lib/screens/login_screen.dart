@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/auth.dart';
 import '../core/config.dart';
+import 'package:go_router/go_router.dart';
 import '../widgets/common.dart';
 
 /// Entrada padrão: e-mail e senha (entrar ou criar conta). Google e Apple ficam como alternativa.
@@ -84,6 +85,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
               const SizedBox(height: 16),
               FilledButton(onPressed: _busy ? null : _submit, child: Text(_create ? 'Criar conta' : 'Entrar')),
+              if (!_create) TextButton(onPressed: _busy ? null : () => context.push('/recover'), child: const Text('Esqueci a senha')),
               TextButton(
                 onPressed: _busy ? null : () => setState(() => _create = !_create),
                 child: Text(_create ? 'Já tenho conta. Entrar' : 'Ainda não tenho conta. Criar'),

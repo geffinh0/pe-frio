@@ -25,12 +25,31 @@ class AuthNotifier extends AsyncNotifier<Json?> {
 
   Future<void> _complete(dynamic res) async {
     await _api.setToken((res as Map)['token'] as String);
+    // O código de recuperação só vem uma vez (cadastro ou recuperação): guardamos para a tela mostrar.
+    final code = res['recovery_code'] as String?;
+    if (code != null) ref.read(pendingRecoveryCodeProvider.notifier).state = code;
     state = AsyncData(Map<String, dynamic>.from(await _api.get('/me') as Map));
   }
 
   /// Entra (ou cria a conta, se [create]) com e-mail e senha.
   Future<void> signInEmail(String email, String password, {required bool create}) async =>
       _complete(await _api.post(create ? '/auth/register' : '/auth/login', {'email': email.trim(), 'password': password}));
+
+  /// "Esqueci a senha" sem e-mail: usa o código de recuperação guardado no cadastro.
+  Future<void> recover(String email, String code, String newPassword) async =>
+      _complete(await _api.post('/auth/recover', {'email': email.trim(), 'recovery_code': code.trim(), 'new_password': newPassword}));
+
+  /// Troca a senha logado. Outras sessões caem; esta recebe um token novo.
+  Future<void> changePassword(String current, String next) async {
+    final res = await _api.post('/me/password', {'current_password': current, 'new_password': next}) as Map;
+    await _api.setToken(res['token'] as String);
+  }
+
+  /// Gera um código de recuperação novo (o antigo deixa de valer) e o exibe.
+  Future<void> newRecoveryCode(String password) async {
+    final res = await _api.post('/me/recovery-code', {'password': password}) as Map;
+    ref.read(pendingRecoveryCodeProvider.notifier).state = res['recovery_code'] as String;
+  }
 
   Future<void> signInGoogle() async {
     final google = GoogleSignIn(
@@ -66,3 +85,6 @@ class AuthNotifier extends AsyncNotifier<Json?> {
 }
 
 final authProvider = AsyncNotifierProvider<AuthNotifier, Json?>(AuthNotifier.new);
+
+/// Código de recuperação recém-gerado, à espera de o usuário confirmar que anotou.
+final pendingRecoveryCodeProvider = StateProvider<String?>((ref) => null);

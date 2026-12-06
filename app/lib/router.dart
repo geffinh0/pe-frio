@@ -10,6 +10,7 @@ import 'screens/match_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/recover_screen.dart';
 import 'screens/rankings_screen.dart';
 import 'screens/register.dart';
 import 'screens/search_screen.dart';
@@ -33,13 +34,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (auth.isLoading) return null;
       final user = auth.value;
       final loc = state.matchedLocation;
-      if (user == null) return loc == '/login' ? null : '/login';
+      if (user == null) return (loc == '/login' || loc == '/recover') ? null : '/login';
       if (user['needs_onboarding'] == true) return loc == '/onboarding' ? null : '/onboarding';
-      if (loc == '/login' || loc == '/onboarding') return '/home';
+      if (loc == '/login' || loc == '/recover' || loc == '/onboarding') return '/home';
       return null;
     },
     routes: [
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
+      GoRoute(path: '/recover', builder: (_, __) => const RecoverScreen()),
       GoRoute(path: '/onboarding', builder: (_, __) => const OnboardingScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => _Shell(shell),

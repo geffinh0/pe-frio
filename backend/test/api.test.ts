@@ -63,6 +63,7 @@ test('login por e-mail e senha', async () => {
   const reg = await call('POST', '/auth/register', undefined, { email: ' Zeca@Exemplo.com ', password: 'senhaforte1' });
   assert.equal(reg.status, 200);
   assert.equal(reg.body.isNew, true);
+  assert.match(reg.body.recovery_code, /^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/, 'código de recuperação mostrado no cadastro');
   assert.equal((await call('GET', '/me', reg.body.token)).status, 200);
   assert.equal((await call('POST', '/auth/register', undefined, { email: 'zeca@exemplo.com', password: 'outrasenha1' })).status, 409, 'e-mail repetido, sem diferenciar maiúsculas');
 
@@ -146,7 +147,10 @@ test('fluxo completo: onboarding, registro, social, bloqueio, LGPD', async () =>
   // perfil e índice (amostra pequena => sem veredito)
   const prof = await call('GET', '/users/ana', bia.token);
   assert.equal(prof.body.followed_by_me, true); assert.equal(prof.body.followers_count, 1); assert.equal(prof.body.logs_count, 1);
-  assert.equal(prof.body.pe_frio.indice, null); assert.match(prof.body.pe_frio.hint, /Amostra pequena/);
+  assert.equal(prof.body.pe_frio.total.indice, null);
+  assert.match(prof.body.pe_frio.presenca.hint, /pelo menos 5/);
+  assert.equal(prof.body.pe_frio.palpite, null);
+  assert.equal(prof.body.pe_frio.bolao.pontos, 0);
   const diary = await call('GET', '/users/ana/logs?tab=reviews', bia.token);
   assert.equal(diary.body.items.length, 1);
 

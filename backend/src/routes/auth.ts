@@ -1,76 +1,98 @@
 import type { FastifyInstance } from 'fastify';
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { signToken, type Verifiers } from '../auth.js';
+import { invalidateAccountCache, signToken, type Verifiers } from '../auth.js';
 import { config } from '../config.js';
 import { HttpError } from '../http.js';
-import { q1, tx } from '../db.js';
+import { q, q1, tx } from '../db.js';
+import { AttemptLimiter, checkSecret, DUMMY_HASH, hashSecret, newRecoveryCode, normalizeRecoveryCode } from '../passwords.js';
 
 type Provider = 'email' | 'google' | 'apple' | 'dev';
 
-const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
-
-async function hashPassword(pw: string): Promise<string> {
-  const salt = randomBytes(16);
-  return `scrypt$${salt.toString('hex')}$${(await scryptAsync(pw, salt, 64)).toString('hex')}`;
-}
-
-async function checkPassword(pw: string, stored: string): Promise<boolean> {
-  const [alg, salt, hash] = stored.split('$');
-  if (alg !== 'scrypt' || !salt || !hash) return false;
-  const got = await scryptAsync(pw, Buffer.from(salt, 'hex'), 64);
-  const want = Buffer.from(hash, 'hex');
-  return got.length === want.length && timingSafeEqual(got, want);
-}
-
-// Hash falso para gastar o mesmo tempo quando o e-mail não existe (não revela quais e-mails têm conta).
-const DUMMY = await hashPassword('dummy-password');
-
-const credentials = z.object({
-  email: z.string().trim().toLowerCase().email('E-mail inválido.').max(120),
-  password: z.string().min(8, 'A senha precisa ter pelo menos 8 caracteres.').max(128),
-});
-
+const email = z.string().trim().toLowerCase().email('E-mail inválido.').max(120);
+const password = z.string().min(8, 'A senha precisa ter pelo menos 8 caracteres.').max(128);
+const credentials = z.object({ email, password });
 const body = z.object({ idToken: z.string().min(10) });
 
-async function loginWith(provider: Provider, subject: string, email?: string, passwordHash?: string) {
+// Sem SMTP não há "link por e-mail"; a defesa contra força bruta é por e-mail, além do limite por IP.
+const loginFails = new AttemptLimiter(10, 15 * 60_000);
+const recoverFails = new AttemptLimiter(5, 15 * 60_000);
+const tooMany = () => new HttpError(429, 'too_many_attempts', 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
+
+async function loginWith(provider: Provider, subject: string, mail?: string, secrets?: { passwordHash: string; recoveryHash: string }) {
   return tx(async (c) => {
     const existing = await q1<{ user_id: string }>('select user_id from auth_identities where provider=$1 and subject=$2', [provider, subject], c);
     if (existing) {
       const p = await q1('select * from profiles where id=$1', [existing.user_id], c);
+      if (p.banned_at) throw new HttpError(403, 'banned', 'Sua conta foi suspensa.');
       return { token: await signToken(existing.user_id), user: p, isNew: false };
     }
     // @usuário provisório; o onboarding troca por um de verdade
     const p = await q1(
       `insert into profiles (username, display_name) values ($1, $2) returning *`,
-      ['u' + randomBytes(5).toString('hex'), email?.split('@')[0] ?? null], c);
+      ['u' + randomBytes(5).toString('hex'), mail?.split('@')[0] ?? null], c);
     await q1(
-      'insert into auth_identities (provider, subject, user_id, email, password_hash) values ($1,$2,$3,$4,$5)',
-      [provider, subject, p.id, email ?? null, passwordHash ?? null], c);
+      'insert into auth_identities (provider, subject, user_id, email, password_hash, recovery_hash) values ($1,$2,$3,$4,$5,$6)',
+      [provider, subject, p.id, mail ?? null, secrets?.passwordHash ?? null, secrets?.recoveryHash ?? null], c);
     return { token: await signToken(p.id), user: p, isNew: true };
   });
 }
 
 export async function authRoutes(app: FastifyInstance, opts: { verifiers: Verifiers }) {
-  const limit = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
+  const limit = { config: { rateLimit: { max: config.authRateLimitPerMin, timeWindow: '1 minute' } } };
 
+  // Cria a conta e devolve o código de recuperação UMA vez. É ele que permite redefinir a senha sem e-mail.
   app.post('/auth/register', limit, async (req) => {
-    const { email, password } = credentials.parse(req.body);
-    if (await q1("select 1 from auth_identities where provider='email' and subject=$1", [email])) {
+    const c = credentials.parse(req.body);
+    if (await q1("select 1 from auth_identities where provider='email' and subject=$1", [c.email])) {
       throw new HttpError(409, 'email_taken', 'Esse e-mail já tem conta. Entre com a sua senha.');
     }
-    return loginWith('email', email, email, await hashPassword(password));
+    const recovery = newRecoveryCode();
+    const res = await loginWith('email', c.email, c.email, {
+      passwordHash: await hashSecret(c.password), recoveryHash: await hashSecret(normalizeRecoveryCode(recovery)),
+    });
+    return { ...res, recovery_code: recovery };
   });
 
   app.post('/auth/login', limit, async (req) => {
-    const { email, password } = credentials.parse(req.body);
+    const c = credentials.parse(req.body);
+    if (loginFails.blocked(c.email)) throw tooMany();
     const row = await q1<{ user_id: string; password_hash: string }>(
-      "select user_id, password_hash from auth_identities where provider='email' and subject=$1", [email]);
-    const ok = await checkPassword(password, row?.password_hash ?? DUMMY);
-    if (!row || !ok) throw new HttpError(401, 'invalid_credentials', 'E-mail ou senha incorretos.');
+      "select user_id, password_hash from auth_identities where provider='email' and subject=$1", [c.email]);
+    const ok = await checkSecret(c.password, row?.password_hash ?? DUMMY_HASH);
+    if (!row || !ok) {
+      loginFails.fail(c.email);
+      throw new HttpError(401, 'invalid_credentials', 'E-mail ou senha incorretos.');
+    }
+    loginFails.ok(c.email);
     const user = await q1('select * from profiles where id=$1', [row.user_id]);
+    if (user.banned_at) throw new HttpError(403, 'banned', 'Sua conta foi suspensa.');
     return { token: await signToken(row.user_id), user, isNew: false };
+  });
+
+  // "Esqueci a senha" sem e-mail: e-mail + código de recuperação + nova senha.
+  // O código é de uso único: ao redefinir, geramos outro (mostrado uma vez) e derrubamos as sessões antigas.
+  app.post('/auth/recover', { config: { rateLimit: { max: Math.ceil(config.authRateLimitPerMin / 2), timeWindow: '1 minute' } } }, async (req) => {
+    const b = z.object({ email, recovery_code: z.string().min(8).max(40), new_password: password }).parse(req.body);
+    if (recoverFails.blocked(b.email)) throw tooMany();
+    const row = await q1<{ user_id: string; recovery_hash: string | null }>(
+      "select user_id, recovery_hash from auth_identities where provider='email' and subject=$1", [b.email]);
+    const ok = await checkSecret(normalizeRecoveryCode(b.recovery_code), row?.recovery_hash ?? DUMMY_HASH);
+    if (!row || !row.recovery_hash || !ok) {
+      recoverFails.fail(b.email);
+      throw new HttpError(401, 'invalid_recovery', 'E-mail ou código de recuperação incorretos.');
+    }
+    recoverFails.ok(b.email);
+    const profile = await q1('select banned_at from profiles where id=$1', [row.user_id]);
+    if (profile.banned_at) throw new HttpError(403, 'banned', 'Sua conta foi suspensa.');
+    const next = newRecoveryCode();
+    await q("update auth_identities set password_hash=$2, recovery_hash=$3 where provider='email' and subject=$1",
+      [b.email, await hashSecret(b.new_password), await hashSecret(normalizeRecoveryCode(next))]);
+    await q('update profiles set tokens_valid_after = $2 where id=$1', [row.user_id, new Date()]); // relógio do Node, o mesmo que carimba os tokens
+    invalidateAccountCache(row.user_id);
+    loginFails.ok(b.email);
+    const user = await q1('select * from profiles where id=$1', [row.user_id]);
+    return { token: await signToken(row.user_id), user, isNew: false, recovery_code: next };
   });
 
   app.post('/auth/google', limit, async (req) => {

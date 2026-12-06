@@ -56,6 +56,41 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         await ref.read(authProvider.notifier).reload();
       }, ok: 'Foto atualizada');
 
+  Future<String?> _askPassword(String title, {bool two = false}) async {
+    final cur = TextEditingController(), next = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(title),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: cur, obscureText: true, decoration: const InputDecoration(labelText: 'Senha atual')),
+          if (two) TextField(controller: next, obscureText: true, decoration: const InputDecoration(labelText: 'Nova senha (mín. 8)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirmar')),
+        ],
+      ),
+    );
+    final r = ok == true ? (two ? '${cur.text}\u0000${next.text}' : cur.text) : null;
+    cur.dispose();
+    next.dispose();
+    return r;
+  }
+
+  Future<void> _changePassword() async {
+    final r = await _askPassword('Trocar senha', two: true);
+    if (r == null) return;
+    final parts = r.split('\u0000');
+    await _guard(() => ref.read(authProvider.notifier).changePassword(parts[0], parts[1]), ok: 'Senha alterada. Os outros aparelhos foram desconectados.');
+  }
+
+  Future<void> _newCode() async {
+    final r = await _askPassword('Gerar novo código de recuperação');
+    if (r == null) return;
+    await _guard(() => ref.read(authProvider.notifier).newRecoveryCode(r));
+  }
+
   Future<void> _delete() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -117,6 +152,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
           ]);
         }),
+        const Divider(height: 40),
+        Text('Segurança', style: Theme.of(context).textTheme.titleMedium),
+        ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.lock_outline), title: const Text('Trocar senha'), onTap: _busy ? null : _changePassword),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.key),
+          title: const Text('Gerar novo código de recuperação'),
+          subtitle: const Text('Sem e-mail, é o código que recupera sua conta. O antigo deixa de valer.'),
+          onTap: _busy ? null : _newCode,
+        ),
         const Divider(height: 40),
         ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.privacy_tip_outlined), title: const Text('Política de privacidade'), onTap: () => launchUrl(Uri.parse(Config.privacyUrl), mode: LaunchMode.externalApplication)),
         ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.logout), title: const Text('Sair'), onTap: () => ref.read(authProvider.notifier).signOut()),

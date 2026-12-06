@@ -7,6 +7,7 @@ import 'core/auth.dart';
 import 'core/push.dart';
 import 'router.dart';
 import 'theme.dart';
+import 'widgets/recovery_code_overlay.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,8 +42,13 @@ class _App extends ConsumerWidget {
       final was = prev?.value != null, now = next.value != null;
       if (!was && now) Push.registerDevice(ref.read(apiProvider));
     });
+    final pendingCode = ref.watch(pendingRecoveryCodeProvider);
     return MaterialApp.router(
       title: 'Pé-Frio',
+      builder: (context, child) => Stack(children: [
+        child ?? const SizedBox.shrink(),
+        if (pendingCode != null) Positioned.fill(child: RecoveryCodeOverlay(code: pendingCode)),
+      ]),
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       routerConfig: ref.watch(routerProvider),

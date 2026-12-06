@@ -5,6 +5,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../widgets/common.dart';
 import '../widgets/paged_logs.dart';
+import '../widgets/prediction_sheet.dart';
 import 'register.dart';
 
 final unreadProvider = FutureProvider.autoDispose<int>((ref) async {
@@ -15,6 +16,13 @@ final unreadProvider = FutureProvider.autoDispose<int>((ref) async {
 final currentMatchProvider = FutureProvider.autoDispose<Json?>((ref) async {
   ref.watch(feedVersionProvider);
   final r = await ref.read(apiProvider).get('/matches/current');
+  return r == null || r == '' ? null : Map<String, dynamic>.from(r as Map);
+});
+
+/// Próximo jogo do seu time, ainda aberto para palpite.
+final nextMatchProvider = FutureProvider.autoDispose<Json?>((ref) async {
+  ref.watch(feedVersionProvider);
+  final r = await ref.read(apiProvider).get('/matches/next');
   return r == null || r == '' ? null : Map<String, dynamic>.from(r as Map);
 });
 
@@ -53,6 +61,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       ),
       body: Column(children: [
         const _CurrentMatchCard(),
+        const _NextMatchCard(),
         Expanded(
           child: TabBarView(controller: _tabs, children: [
             PagedLogs(
@@ -68,6 +77,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
           ]),
         ),
       ]),
+    );
+  }
+}
+
+/// Próximo jogo do seu time com o botão "Palpitar".
+class _NextMatchCard extends ConsumerWidget {
+  const _NextMatchCard();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final nx = ref.watch(nextMatchProvider).value;
+    if (nx == null) return const SizedBox.shrink();
+    final m = MatchInfo.from(Map<String, dynamic>.from(nx['match'] as Map));
+    final p = Prediction.maybe(nx['my_prediction']);
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(children: [
+          Expanded(
+            child: InkWell(
+              onTap: () => context.push('/match/${m.id}'),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                MatchScoreRow(m),
+                const SizedBox(height: 4),
+                Text(p == null ? 'Próximo jogo · ${shortDate(m.kickoff)}' : '🎯 Seu palpite: ${p.describe(m)}', style: Theme.of(context).textTheme.bodySmall),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 12),
+          p == null
+              ? FilledButton(onPressed: () => showPredictionSheet(context, match: m), child: const Text('Palpitar'))
+              : OutlinedButton(onPressed: () => showPredictionSheet(context, match: m, current: p), child: const Text('Editar')),
+        ]),
+      ),
     );
   }
 }

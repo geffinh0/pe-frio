@@ -15,7 +15,7 @@ async function getMessaging(): Promise<Messaging | null> {
   return (messaging = getMessaging() as unknown as Messaging);
 }
 
-export function pushText(n: { type: string; actor?: string | null; home?: string; away?: string; hs?: number; as?: number }) {
+export function pushText(n: { type: string; actor?: string | null; home?: string; away?: string; hs?: number; as?: number; points?: number | null }) {
   const who = n.actor ? `@${n.actor}` : 'Alguém';
   switch (n.type) {
     case 'follow': return { title: 'Novo seguidor', body: `${who} começou a te seguir` };
@@ -23,6 +23,12 @@ export function pushText(n: { type: string; actor?: string | null; home?: string
     case 'comment': return { title: 'Comentário', body: `${who} comentou no seu registro` };
     case 'mention': return { title: 'Menção', body: `${who} te mencionou` };
     case 'final_whistle': return { title: 'Fim de jogo!', body: `${n.home} ${n.hs} x ${n.as} ${n.away}. Você viu? Registre agora` };
+    case 'prediction': {
+      const game = `${n.home} ${n.hs} x ${n.as} ${n.away}`;
+      if (n.points === 5) return { title: 'Na mosca! 🎯', body: `Você cravou ${game}. +5 pontos` };
+      if (n.points === 3) return { title: 'Acertou o resultado ✅', body: `${game}. +3 pontos` };
+      return { title: 'Palpite errado 😬', body: `${game}. Dessa vez não deu` };
+    }
     default: return { title: 'Pé-Frio', body: 'Você tem novidades' };
   }
 }
@@ -32,7 +38,8 @@ export async function flushPushes(limit = 200): Promise<number> {
   const msg = await getMessaging();
   const rows = await q(
     `select n.id, n.type, a.username as actor, ht.short_name as home, awt.short_name as away, m.home_score as hs, m.away_score as "as",
-            n.user_id, n.watch_log_id, n.match_id
+            n.user_id, n.watch_log_id, n.match_id,
+            (select pr.points from predictions pr where pr.user_id = n.user_id and pr.match_id = n.match_id and n.type = 'prediction') as points
      from notifications n
      left join profiles a on a.id = n.actor_id
      left join matches m on m.id = coalesce(n.match_id, (select match_id from watch_logs where id = n.watch_log_id))

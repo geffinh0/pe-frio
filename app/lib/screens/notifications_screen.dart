@@ -30,6 +30,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       'like' => '$actor curtiu sua resenha$game',
       'comment' => '$actor comentou no seu registro$game',
       'mention' => '$actor mencionou você$game',
+      'prediction' => switch (n['points']) {
+          5 => 'Na mosca! 🎯 Você cravou o placar e ganhou 5 pontos$game',
+          3 => 'Acertou o resultado ✅ +3 pontos$game',
+          _ => 'Palpite errado 😬$game',
+        },
       'final_whistle' => 'Fim de jogo!$game Você viu? Registre agora',
       _ => 'Novidade',
     };

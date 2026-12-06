@@ -16,6 +16,8 @@ class MatchInfo {
   final Team home, away;
   final int? homeScore, awayScore, matchday;
   bool get started => status == 'live' || status == 'finished';
+  /// Ainda dá para palpitar: não começou (o servidor também trava pelo relógio no apito inicial).
+  bool get canPredict => status == 'scheduled' && kickoff.isAfter(DateTime.now());
   String get score => homeScore == null ? 'x' : '$homeScore x $awayScore';
   factory MatchInfo.from(Json j) => MatchInfo(
         id: j['id'] as int,
@@ -68,3 +70,23 @@ class LogItem {
 
 const whereLabels = {'stadium': 'No estádio', 'tv': 'Na TV', 'streaming': 'Streaming', 'bar': 'No bar', 'radio': 'No rádio'};
 const howLabels = {'full': 'Jogo inteiro', 'half': 'Só o 1º tempo', 'highlights': 'Só os gols'};
+
+/// Palpite do usuário em um jogo. `points` fica nulo até o jogo terminar.
+class Prediction {
+  Prediction({required this.pick, this.homeGoals, this.awayGoals, this.points});
+  final String pick; // home | draw | away
+  final int? homeGoals, awayGoals, points;
+  bool get hasScore => homeGoals != null && awayGoals != null;
+  factory Prediction.from(Json j) => Prediction(
+        pick: j['pick'] as String,
+        homeGoals: j['home_goals'] as int?,
+        awayGoals: j['away_goals'] as int?,
+        points: j['points'] as int?,
+      );
+  static Prediction? maybe(dynamic j) => j == null ? null : Prediction.from(Map<String, dynamic>.from(j as Map));
+
+  /// "COR 2 x 1 PAL" ou "vitória do COR" / "empate"
+  String describe(MatchInfo m) => hasScore
+      ? '${m.home.shortName} $homeGoals x $awayGoals ${m.away.shortName}'
+      : switch (pick) { 'home' => 'vitória do ${m.home.shortName}', 'away' => 'vitória do ${m.away.shortName}', _ => 'empate' };
+}

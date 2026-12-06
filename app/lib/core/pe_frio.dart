@@ -42,3 +42,21 @@ int? peFrioIndex({required int? aprovViu, required int? aprovNaoViu, required in
 }
 
 String signed(int v) => v > 0 ? '+$v' : (v < 0 ? '−${-v}' : '0');
+
+/// Índice Pé-Frio TOTAL: média dos componentes que já têm amostra (presença e palpite).
+/// Arredonda metades para longe do zero, igual ao `round` do Postgres usado na view `pe_frio_total`.
+int? combineIndices(int? presenca, int? palpite) {
+  final v = [presenca, palpite].whereType<int>().toList();
+  if (v.isEmpty) return null;
+  return (v.reduce((a, b) => a + b) / v.length).round();
+}
+
+/// Pontos do bolão: placar exato 5, resultado 3, errou 0 (espelha `score_predictions` no banco).
+int scorePrediction({required String pick, int? homeGoals, int? awayGoals, required int homeScore, required int awayScore}) {
+  if (homeGoals != null && awayGoals != null && homeGoals == homeScore && awayGoals == awayScore) return 5;
+  final result = homeScore > awayScore ? 'home' : (homeScore < awayScore ? 'away' : 'draw');
+  return pick == result ? 3 : 0;
+}
+
+/// Resultado a partir do placar cravado ('home' | 'draw' | 'away').
+String pickFromGoals(int home, int away) => home > away ? 'home' : (home < away ? 'away' : 'draw');
